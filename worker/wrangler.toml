@@ -1,0 +1,11 @@
+name = "candyburst-leaderboard"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# 先执行：npx wrangler d1 create candyburst-leaderboard
+# 把输出的 database_id 填到下面，再执行建表：
+# npx wrangler d1 execute candyburst-leaderboard --remote --file=../schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "candyburst-leaderboard"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
