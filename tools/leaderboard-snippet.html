@@ -1,0 +1,208 @@
+<!-- ===== 全球排行榜（新增）开始 =====
+     部署说明：默认请求同域 /api/candyburst-leaderboard（Pages Functions 方案）。
+     若使用独立 Worker 后端，把下面 CANDY_LEADERBOARD_API 改成 Worker 地址，
+     例如 "https://candyburst-leaderboard.你的子域.workers.dev/api/candyburst-leaderboard"。
+-->
+<script>window.CANDY_LEADERBOARD_API = window.CANDY_LEADERBOARD_API || "/api/candyburst-leaderboard";</script>
+<style>
+#lb-btn{position:relative}
+#lb-shade{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(16,4,48,.72);backdrop-filter:blur(4px);padding:16px}
+#lb-shade[hidden]{display:none}
+#lb-panel{width:min(430px,94vw);max-height:86vh;display:flex;flex-direction:column;background:linear-gradient(165deg,#4b1d8f,#24104f 70%);border:2px solid #b98cff;border-radius:24px;box-shadow:0 18px 50px rgba(0,0,0,.55),inset 0 1px 0 #ffffff55;padding:20px 18px 16px;color:#fff}
+#lb-panel h2{margin:0 0 4px;text-align:center;font-size:26px;letter-spacing:.06em}
+#lb-sub{text-align:center;opacity:.85;font-size:13px;margin-bottom:12px}
+#lb-list{overflow-y:auto;margin:0;padding:0;list-style:none;min-height:120px}
+#lb-list li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;font-size:15px}
+#lb-list li:nth-child(odd){background:#ffffff14}
+#lb-list li.me{background:linear-gradient(90deg,#ffbf1755,#ff7ad955);outline:1px solid #ffcf5c}
+#lb-list .rank{width:34px;text-align:center;font-size:17px;flex:none}
+#lb-list .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lb-list .lvl{opacity:.75;font-size:12px;flex:none}
+#lb-list .pts{font-variant-numeric:tabular-nums;flex:none}
+#lb-empty{text-align:center;opacity:.85;padding:28px 8px;line-height:1.7}
+#lb-me{text-align:center;margin-top:10px;font-size:14px;color:#ffe28a;min-height:20px}
+#lb-close{margin-top:12px;align-self:center;background:linear-gradient(#ffb02e,#ff7a1a);color:#fff;border-radius:999px;padding:10px 38px;font-size:16px;box-shadow:0 4px 0 #b34d00}
+#lb-close:active{transform:translateY(2px);box-shadow:0 2px 0 #b34d00}
+#lb-submit{margin:12px 0 4px;padding:12px;border-radius:16px;background:#ffffff14;border:1px solid #b98cff66}
+#lb-submit .lb-title{font-size:14px;text-align:center;margin-bottom:8px;color:#ffe28a}
+#lb-row{display:flex;gap:8px}
+#lb-name{flex:1;min-width:0;border-radius:999px;border:2px solid #b98cff;background:#1c0a42;color:#fff;padding:9px 14px;font:inherit;font-size:15px;outline:none;-webkit-user-select:text;user-select:text}
+#lb-name:focus{border-color:#ffcf5c}
+#lb-send{flex:none;background:linear-gradient(#ffb02e,#ff7a1a);color:#fff;border-radius:999px;padding:9px 18px;font-size:15px;box-shadow:0 3px 0 #b34d00}
+#lb-send:disabled{opacity:.55;box-shadow:none}
+#lb-status{text-align:center;font-size:13px;margin-top:8px;min-height:18px;opacity:.95}
+#lb-status a{color:#ffe28a}
+</style>
+<div id="lb-shade" hidden>
+  <section id="lb-panel" role="dialog" aria-modal="true" aria-labelledby="lb-title">
+    <h2 id="lb-title">🏆 全球排行榜</h2>
+    <div id="lb-sub">糖果风暴 · 历史最高分 TOP 50</div>
+    <ol id="lb-list"></ol>
+    <div id="lb-me"></div>
+    <button id="lb-close" type="button">关闭</button>
+  </section>
+</div>
+<script>
+(function(){
+  "use strict";
+  var API = window.CANDY_LEADERBOARD_API || "/api/candyburst-leaderboard";
+  function $(id){return document.getElementById(id);}
+  function playerId(){
+    try{
+      var id = localStorage.getItem("candyPlayerId");
+      if(!id){
+        id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+             : "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,12);
+        localStorage.setItem("candyPlayerId", id);
+      }
+      return id;
+    }catch(e){ return "anon-" + Math.random().toString(36).slice(2,12); }
+  }
+  var PID = playerId();
+
+  /* 排行榜入口按钮：加到右上角导航，与玩法/音效/暂停同排 */
+  var nav = document.querySelector("nav");
+  if(nav && !$("lb-btn")){
+    var btn = document.createElement("button");
+    btn.className = "orb"; btn.id = "lb-btn";
+    btn.title = "全球排行榜"; btn.setAttribute("aria-label","全球排行榜");
+    btn.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#ffbf17" stroke="#ffde4c" stroke-width="1.2" d="M9 4h14v3h5c0 6-3 9-7 9.6A7 7 0 0 1 17.6 20v3h3.4l1.6 4H9.4L11 23h3.4v-3A7 7 0 0 1 11 16.6C7 16 4 13 4 7h5V4z"/></svg>';
+    btn.addEventListener("click", openBoard);
+    nav.appendChild(btn);
+  }
+
+  var shade = $("lb-shade"), list = $("lb-list"), meBox = $("lb-me");
+  $("lb-close").addEventListener("click", function(){ shade.hidden = true; });
+  shade.addEventListener("click", function(e){ if(e.target === shade) shade.hidden = true; });
+
+  function medal(r){ return r===1?"🥇":r===2?"🥈":r===3?"🥉":String(r); }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+
+  function openBoard(){
+    shade.hidden = false;
+    list.innerHTML = '<div id="lb-empty">加载中…</div>';
+    meBox.textContent = "";
+    fetch(API + "?limit=50&player_id=" + encodeURIComponent(PID), {headers:{"Accept":"application/json"}})
+      .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function(data){
+        var entries = data.entries || [];
+        if(!entries.length){
+          list.innerHTML = '<div id="lb-empty">还没有人上榜<br>打完一局，提交成绩就能成为第一名！</div>';
+        }else{
+          list.innerHTML = entries.map(function(e){
+            var mine = e.player_id === PID;
+            return '<li class="' + (mine?"me":"") + '"><span class="rank">' + medal(e.rank) + '</span>' +
+              '<span class="name">' + esc(e.name) + (mine?"（我）":"") + '</span>' +
+              '<span class="lvl">第' + e.level + '关</span>' +
+              '<span class="pts">' + Number(e.score).toLocaleString("en-US") + '</span></li>';
+          }).join("");
+        }
+        if(data.me){
+          meBox.textContent = "我的最佳：" + Number(data.me.score).toLocaleString("en-US") +
+            " 分 · 全球第 " + data.me.rank + " 名";
+        }else{
+          meBox.textContent = "你还没有提交过成绩，打完一局来上榜吧";
+        }
+      })
+      .catch(function(){
+        list.innerHTML = '<div id="lb-empty">排行榜暂时连不上<br>请稍后再试</div>';
+      });
+  }
+
+  /* 游戏结束结算弹窗里注入提交成绩表单 */
+  var panel = $("panel"), heading = $("heading"), details = $("details"),
+      action = $("action"), gameShade = $("shade");
+  var lastShownKey = "", submittedKey = "";
+
+  function currentResult(){
+    if(!heading || heading.textContent.trim() !== "再来一局") return null;
+    var m = (details.textContent || "").replace(/,/g,"").match(/(\d+)\s*分/);
+    if(!m) return null;
+    var score = parseInt(m[1], 10);
+    var lm = (($("levelText")||{}).textContent || "").match(/(\d+)/);
+    return { score: score, level: lm ? parseInt(lm[1],10) : 1 };
+  }
+
+  function ensureForm(){
+    var box = $("lb-submit");
+    if(box) return box;
+    box = document.createElement("div");
+    box.id = "lb-submit";
+    box.innerHTML =
+      '<div class="lb-title">🏆 把成绩提交到全球排行榜</div>' +
+      '<div id="lb-row"><input id="lb-name" type="text" maxlength="16" placeholder="输入昵称（最多16字）" autocomplete="nickname">' +
+      '<button id="lb-send" type="button">提交成绩</button></div>' +
+      '<div id="lb-status"></div>';
+    panel.insertBefore(box, action);
+    var input = box.querySelector("#lb-name");
+    try{ input.value = localStorage.getItem("candyPlayerName") || ""; }catch(e){}
+    /* 打字时别让空格/回车误触游戏的快捷键和默认按钮 */
+    ["keydown","keyup","keypress"].forEach(function(ev){
+      input.addEventListener(ev, function(e){ e.stopPropagation(); });
+    });
+    input.addEventListener("keydown", function(e){
+      if(e.key === "Enter"){ e.preventDefault(); submit(); }
+    });
+    box.querySelector("#lb-send").addEventListener("click", submit);
+    return box;
+  }
+
+  function submit(){
+    var res = currentResult();
+    var status = $("lb-status"), send = $("lb-send"), input = $("lb-name");
+    if(!res || res.score <= 0){ status.textContent = "这一局没有分数，先打一局吧"; return; }
+    var name = (input.value || "").trim().slice(0,16);
+    if(!name){ status.textContent = "先填个昵称吧"; input.focus(); return; }
+    send.disabled = true; status.textContent = "提交中…";
+    fetch(API, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ name: name, score: res.score, level: res.level, player_id: PID })
+    })
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+    .then(function(out){
+      if(!out.ok) throw new Error((out.d && out.d.error) || "提交失败");
+      try{ localStorage.setItem("candyPlayerName", name); }catch(e){}
+      submittedKey = lastShownKey;
+      var d = out.d;
+      status.innerHTML = d.updated
+        ? "🎉 提交成功！你的最佳 " + Number(d.best_score).toLocaleString("en-US") + " 分，全球第 " + d.rank + " 名"
+        : "已记录：你的最佳仍是 " + Number(d.best_score).toLocaleString("en-US") + " 分，全球第 " + d.rank + " 名";
+      send.textContent = "已提交 ✓";
+    })
+    .catch(function(err){
+      send.disabled = false;
+      status.textContent = "提交失败：" + err.message + "，请稍后重试";
+    });
+  }
+
+  function refreshForm(){
+    var res = currentResult();
+    var box = $("lb-submit");
+    if(!res || gameShade.hidden){
+      if(box) box.style.display = "none";
+      return;
+    }
+    box = ensureForm();
+    box.style.display = "";
+    var key = res.score + "|" + res.level + "|" + details.textContent;
+    if(key !== lastShownKey){
+      lastShownKey = key;
+      var send = $("lb-send"), status = $("lb-status");
+      if(submittedKey === key){
+        send.disabled = true; send.textContent = "已提交 ✓";
+      }else{
+        send.disabled = false; send.textContent = "提交成绩"; status.textContent = "";
+      }
+    }
+  }
+
+  if(window.MutationObserver && gameShade){
+    new MutationObserver(refreshForm).observe(gameShade, {attributes:true, attributeFilter:["hidden"]});
+    new MutationObserver(refreshForm).observe(heading, {childList:true, characterData:true, subtree:true});
+    new MutationObserver(refreshForm).observe(details, {childList:true, characterData:true, subtree:true});
+  }
+  refreshForm();
+})();
+</script>
+<!-- ===== 全球排行榜（新增）结束 ===== -->
