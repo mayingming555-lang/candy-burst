@@ -8,4 +8,4 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "candyburst-leaderboard"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "b2a81e04-bacb-4563-9973-a82474d514d6"

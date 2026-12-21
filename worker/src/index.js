@@ -7,6 +7,7 @@
 
 const ALLOWED_ORIGINS = new Set([
   "https://gemengx.pages.dev",
+  "https://mayingming555-lang.github.io",
   "http://localhost:8000",
   "http://127.0.0.1:8000",
 ]);
